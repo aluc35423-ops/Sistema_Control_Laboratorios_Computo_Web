@@ -1,7 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import TopHeader from './components/TopHeader';
 
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
@@ -9,6 +8,7 @@ import LabsGridPage from './pages/LabsGridPage';
 import AssignPage from './pages/AssignPage';
 import ActiveSessionPage from './pages/ActiveSessionPage';
 import ProfilePage from './pages/ProfilePage';
+import AdminPage from './pages/AdminPage';
 
 const PrivateRoute = ({ children }) => {
   const { token } = useAuth();
@@ -26,18 +26,6 @@ const AdminRoute = ({ children }) => {
   if (user?.rol !== 'ADMIN') return <Navigate to="/labs" replace />;
   return children;
 };
-
-const AdminPlaceholderPage = () => (
-  <div className="page-shell">
-    <TopHeader />
-    <main className="container main-content">
-      <div className="empty-box">
-        <h2>Panel de Administración TI (C4)</h2>
-        <p>Vista reservada para el rol ADMIN (siguiente hito).</p>
-      </div>
-    </main>
-  </div>
-);
 
 const App = () => {
   return (
@@ -97,7 +85,7 @@ const App = () => {
             path="/admin"
             element={
               <AdminRoute>
-                <AdminPlaceholderPage />
+                <AdminPage />
               </AdminRoute>
             }
           />
