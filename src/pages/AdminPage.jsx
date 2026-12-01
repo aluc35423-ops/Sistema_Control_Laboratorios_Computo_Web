@@ -7,10 +7,12 @@ const ADMIN_ENDPOINTS = {
   computers: '/api/labs/computers',
   updateComputer: (id) => `/api/labs/computers/${id}`,
   peripherals: '/api/labs/equipment',
+  updatePeripheral: (id) => `/api/labs/equipment/${id}`,
   assignments: '/api/labs/assignments',
   forceRelease: (id) => `/api/labs/assignments/${id}/release`,
   users: '/api/users',
   updateUserRole: (id) => `/api/users/${id}/role`,
+  updateUserStatus: (id) => `/api/users/${id}/status`,
 };
 
 const LAB_OPTIONS = ['Lab-A', 'Lab-B', 'Redes'];
@@ -20,6 +22,20 @@ const INCLUDED_PERIPHERALS = ['Monitor', 'Teclado', 'Mouse'];
 const STATUS_ORDER = { MANTENIMIENTO: 0, DISPONIBLE: 1, OCUPADA: 2 };
 
 const padTwo = (num) => String(num).padStart(2, '0');
+
+const normalizePeripherals = (val) => {
+  if (Array.isArray(val)) return val;
+  if (typeof val === 'string' && val.trim()) {
+    return val
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+};
+
+const withCurrentOption = (options, current) =>
+  current && !options.includes(current) ? [current, ...options] : options;
 
 const formatHorario = (assignment) => {
   if (!assignment?.inicio) return 'Sin horario';
@@ -35,7 +51,7 @@ const AdminPage = () => {
   const { user: currentUser } = useAuth();
 
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState(null); // { type: 'success' | 'error', text: string }
+  const [feedback, setFeedback] = useState(null);
 
   // Datos desde la API
   const [computers, setComputers] = useState([]);
@@ -44,7 +60,7 @@ const AdminPage = () => {
   const [users, setUsers] = useState([]);
   const [usersError, setUsersError] = useState('');
 
-  // 01 / Registrar Computadora + Control de estatus
+  // 01 / Registrar Computadora + Control de estatus + Edición
   const [pcForm, setPcForm] = useState({
     numeroInventario: '',
     laboratorio: 'Lab-A',
@@ -57,7 +73,17 @@ const AdminPage = () => {
   const [pcStatusFilter, setPcStatusFilter] = useState('TODAS');
   const [togglingPcId, setTogglingPcId] = useState(null);
 
-  // 02 / Registrar Periférico + Buscador
+  const [editPcTarget, setEditPcTarget] = useState(null);
+  const [editPcForm, setEditPcForm] = useState({
+    numeroInventario: '',
+    laboratorio: 'Lab-A',
+    especificaciones: '',
+    sistemaOperativo: 'Windows 11',
+    perifericosIncluidos: [],
+  });
+  const [savingEditPc, setSavingEditPc] = useState(false);
+
+  // 02 / Registrar Periférico + Buscador + Edición
   const [periphForm, setPeriphForm] = useState({
     tipo: 'Proyector',
     numeroSerie: '',
@@ -67,6 +93,15 @@ const AdminPage = () => {
   const [savingPeriph, setSavingPeriph] = useState(false);
   const [periphQuery, setPeriphQuery] = useState('');
 
+  const [editPeriphTarget, setEditPeriphTarget] = useState(null);
+  const [editPeriphForm, setEditPeriphForm] = useState({
+    tipo: 'Proyector',
+    numeroSerie: '',
+    laboratorio: 'Lab-A',
+    marcaModelo: '',
+  });
+  const [savingEditPeriph, setSavingEditPeriph] = useState(false);
+
   // 03 / Monitor de asignaciones + Modal liberación forzada
   const [assignQuery, setAssignQuery] = useState('');
   const [assignStatusFilter, setAssignStatusFilter] = useState('ASIGNADA');
@@ -74,11 +109,12 @@ const AdminPage = () => {
   const [releaseMotivo, setReleaseMotivo] = useState('');
   const [releasingId, setReleasingId] = useState(null);
 
-  // 04 / Usuarios del laboratorio y cambios de rol pendientes
+  // 04 / Usuarios del laboratorio, roles y alta/baja de cuentas
   const [userQuery, setUserQuery] = useState('');
   const [userStatusFilter, setUserStatusFilter] = useState('Todos');
   const [pendingRoles, setPendingRoles] = useState({});
   const [savingRoles, setSavingRoles] = useState(false);
+  const [togglingUserId, setTogglingUserId] = useState(null);
 
   const showFeedback = (type, text) => {
     setFeedback({ type, text });
@@ -146,9 +182,22 @@ const AdminPage = () => {
   const ocupadas = computers.filter((c) => c.estatus === 'OCUPADA').length;
   const mantto = computers.filter((c) => c.estatus === 'MANTENIMIENTO').length;
 
-  // Toggle checkboxes de periféricos incluidos
+  // Toggle checkboxes periféricos incluidos (alta)
   const toggleIncludedPeripheral = (item) => {
     setPcForm((prev) => {
+      const exists = prev.perifericosIncluidos.includes(item);
+      return {
+        ...prev,
+        perifericosIncluidos: exists
+          ? prev.perifericosIncluidos.filter((p) => p !== item)
+          : [...prev.perifericosIncluidos, item],
+      };
+    });
+  };
+
+  // Toggle checkboxes periféricos incluidos (edición)
+  const toggleEditIncludedPeripheral = (item) => {
+    setEditPcForm((prev) => {
       const exists = prev.perifericosIncluidos.includes(item);
       return {
         ...prev,
@@ -193,6 +242,51 @@ const AdminPage = () => {
       showFeedback('error', `Error al registrar computadora: ${error.message}`);
     } finally {
       setSavingPc(false);
+    }
+  };
+
+  // Abrir modal editar computadora
+  const openEditComputer = (pc) => {
+    setEditPcTarget(pc);
+    setEditPcForm({
+      numeroInventario: pc.numeroInventario || '',
+      laboratorio: pc.laboratorio || 'Lab-A',
+      especificaciones: pc.especificaciones || '',
+      sistemaOperativo: pc.sistemaOperativo || 'Windows 11',
+      perifericosIncluidos: normalizePeripherals(pc.perifericosIncluidos),
+    });
+  };
+
+  // Guardar edición de computadora (PATCH /api/labs/computers/{id})
+  const handleSaveEditComputer = async (e) => {
+    e.preventDefault();
+    if (!editPcTarget) return;
+    if (!editPcForm.numeroInventario.trim() || !editPcForm.especificaciones.trim()) {
+      showFeedback('error', 'Ingresa el número de inventario y las especificaciones técnicas.');
+      return;
+    }
+
+    const pcId = editPcTarget.id || editPcTarget._id;
+    setSavingEditPc(true);
+    try {
+      await apiFetch(ADMIN_ENDPOINTS.updateComputer(pcId), {
+        method: 'PATCH',
+        body: JSON.stringify({
+          numeroInventario: editPcForm.numeroInventario.trim(),
+          laboratorio: editPcForm.laboratorio,
+          especificaciones: editPcForm.especificaciones.trim(),
+          sistemaOperativo: editPcForm.sistemaOperativo,
+          perifericosIncluidos: editPcForm.perifericosIncluidos,
+        }),
+      });
+
+      showFeedback('success', `Computadora ${editPcForm.numeroInventario.trim()} actualizada.`);
+      setEditPcTarget(null);
+      loadAdminData();
+    } catch (error) {
+      showFeedback('error', `Error al editar computadora: ${error.message}`);
+    } finally {
+      setSavingEditPc(false);
     }
   };
 
@@ -257,6 +351,49 @@ const AdminPage = () => {
       showFeedback('error', `Error al registrar periférico: ${error.message}`);
     } finally {
       setSavingPeriph(false);
+    }
+  };
+
+  // Abrir modal editar periférico
+  const openEditPeripheral = (item) => {
+    setEditPeriphTarget(item);
+    setEditPeriphForm({
+      tipo: item.tipo || item.nombre || 'Proyector',
+      numeroSerie: item.numeroSerie || item.serie || '',
+      laboratorio: item.laboratorio || 'Lab-A',
+      marcaModelo: item.marcaModelo || item.modelo || '',
+    });
+  };
+
+  // Guardar edición de periférico (PATCH /api/labs/equipment/{id})
+  const handleSaveEditPeripheral = async (e) => {
+    e.preventDefault();
+    if (!editPeriphTarget) return;
+    if (!editPeriphForm.numeroSerie.trim() || !editPeriphForm.marcaModelo.trim()) {
+      showFeedback('error', 'Ingresa el número de serie y la marca/modelo del periférico.');
+      return;
+    }
+
+    const eqId = editPeriphTarget.id || editPeriphTarget._id;
+    setSavingEditPeriph(true);
+    try {
+      await apiFetch(ADMIN_ENDPOINTS.updatePeripheral(eqId), {
+        method: 'PATCH',
+        body: JSON.stringify({
+          tipo: editPeriphForm.tipo,
+          numeroSerie: editPeriphForm.numeroSerie.trim(),
+          laboratorio: editPeriphForm.laboratorio,
+          marcaModelo: editPeriphForm.marcaModelo.trim(),
+        }),
+      });
+
+      showFeedback('success', `${editPeriphForm.tipo} actualizado correctamente.`);
+      setEditPeriphTarget(null);
+      loadAdminData();
+    } catch (error) {
+      showFeedback('error', `Error al editar periférico: ${error.message}`);
+    } finally {
+      setSavingEditPeriph(false);
     }
   };
 
@@ -329,6 +466,37 @@ const AdminPage = () => {
       showFeedback('error', `Error al actualizar roles: ${error.message}`);
     } finally {
       setSavingRoles(false);
+    }
+  };
+
+  // 04 / Activar o dar de baja usuario (PATCH /api/users/{id}/status)
+  const handleToggleUserStatus = async (u) => {
+    const uid = String(u.id || u._id);
+    const isActive = u.activo !== false && u.estatus !== 'Inactivo';
+    const nextActive = !isActive;
+
+    const confirmed = window.confirm(
+      isActive
+        ? `¿Dar de baja la cuenta de ${u.nombre || u.email}? Ya no podrá iniciar sesión.`
+        : `¿Reactivar la cuenta de ${u.nombre || u.email}?`
+    );
+    if (!confirmed) return;
+
+    setTogglingUserId(uid);
+    try {
+      await apiFetch(ADMIN_ENDPOINTS.updateUserStatus(uid), {
+        method: 'PATCH',
+        body: JSON.stringify({ activo: nextActive }),
+      });
+      showFeedback(
+        'success',
+        `Cuenta de ${u.nombre || u.email} ${nextActive ? 'reactivada' : 'dada de baja'}.`
+      );
+      loadAdminData();
+    } catch (error) {
+      showFeedback('error', `Error al actualizar estatus del usuario: ${error.message}`);
+    } finally {
+      setTogglingUserId(null);
     }
   };
 
@@ -474,9 +642,9 @@ const AdminPage = () => {
 
         {/* Layout principal de 2 columnas */}
         <div className="adm-layout">
-          {/* COLUMNA IZQUIERDA: Formularios 01 y 02, Control de Estatus y Monitor 03 */}
+          {/* COLUMNA IZQUIERDA */}
           <div className="adm-col-main">
-            {/* Formularios 01 y 02 lado a lado en escritorio */}
+            {/* Formularios 01 y 02 lado a lado */}
             <div className="adm-forms-grid">
               {/* 01 / REGISTRAR COMPUTADORA */}
               <section className="adm-card">
@@ -667,7 +835,7 @@ const AdminPage = () => {
                   </button>
                 </form>
 
-                {/* Listado con buscador de periféricos */}
+                {/* Listado con buscador y botón Editar de periféricos */}
                 <div className="adm-subblock">
                   <h3 className="adm-card-eyebrow">
                     PERIFÉRICOS REGISTRADOS ({filteredPeripherals.length}
@@ -704,7 +872,16 @@ const AdminPage = () => {
                               Serie: {item.numeroSerie || item.serie || '---'}
                             </span>
                           </div>
-                          <span className="adm-lab-tag">{item.laboratorio || '---'}</span>
+                          <div className="adm-mini-right">
+                            <span className="adm-lab-tag">{item.laboratorio || '---'}</span>
+                            <button
+                              type="button"
+                              className="adm-btn-edit"
+                              onClick={() => openEditPeripheral(item)}
+                            >
+                              Editar
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}
@@ -713,11 +890,11 @@ const AdminPage = () => {
               </section>
             </div>
 
-            {/* CONTROL DE ESTATUS DE COMPUTADORAS (MANTENIMIENTO <-> DISPONIBLE) */}
+            {/* CONTROL DE ESTATUS Y EDICIÓN DE COMPUTADORAS */}
             <section className="adm-card">
               <div className="adm-section-head">
                 <h2 className="adm-card-eyebrow">
-                  CONTROL DE ESTATUS DE COMPUTADORAS ({filteredComputers.length})
+                  CONTROL Y EDICIÓN DE COMPUTADORAS ({filteredComputers.length})
                 </h2>
                 <div className="adm-chips">
                   {[
@@ -755,7 +932,7 @@ const AdminPage = () => {
                       <th>Laboratorio</th>
                       <th>Especificaciones</th>
                       <th>Estatus</th>
-                      <th>Acción</th>
+                      <th>Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -776,6 +953,9 @@ const AdminPage = () => {
                           <tr key={String(pcId)} className={isMantto ? 'adm-row-warn' : ''}>
                             <td>
                               <strong>{pc.numeroInventario || `PC #${pcId}`}</strong>
+                              {pc.sistemaOperativo ? (
+                                <span className="adm-subtext">{pc.sistemaOperativo}</span>
+                              ) : null}
                             </td>
                             <td>{pc.laboratorio || '---'}</td>
                             <td className="adm-specs-cell">{pc.especificaciones || '---'}</td>
@@ -793,24 +973,33 @@ const AdminPage = () => {
                               </span>
                             </td>
                             <td>
-                              {isMantto || isDisp ? (
+                              <div className="adm-action-group">
                                 <button
                                   type="button"
-                                  className={
-                                    isMantto ? 'adm-btn-green' : 'adm-btn-amber-outline'
-                                  }
-                                  disabled={isBusy}
-                                  onClick={() => handleToggleComputerStatus(pc)}
+                                  className="adm-btn-edit"
+                                  onClick={() => openEditComputer(pc)}
                                 >
-                                  {isBusy
-                                    ? 'Guardando...'
-                                    : isMantto
-                                    ? 'Pasar a DISPONIBLE'
-                                    : 'A MANTENIMIENTO'}
+                                  Editar
                                 </button>
-                              ) : (
-                                <span className="adm-subtext">Libera en Monitor</span>
-                              )}
+                                {isMantto || isDisp ? (
+                                  <button
+                                    type="button"
+                                    className={
+                                      isMantto ? 'adm-btn-green' : 'adm-btn-amber-outline'
+                                    }
+                                    disabled={isBusy}
+                                    onClick={() => handleToggleComputerStatus(pc)}
+                                  >
+                                    {isBusy
+                                      ? 'Guardando...'
+                                      : isMantto
+                                      ? 'Pasar a DISPONIBLE'
+                                      : 'A MANTENIMIENTO'}
+                                  </button>
+                                ) : (
+                                  <span className="adm-subtext">Libera en Monitor</span>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -923,7 +1112,7 @@ const AdminPage = () => {
             </section>
           </div>
 
-          {/* COLUMNA DERECHA: USUARIOS DEL LABORATORIO Y ROLES */}
+          {/* COLUMNA DERECHA: USUARIOS DEL LABORATORIO, ROLES Y ALTA/BAJA */}
           <aside className="adm-col-side">
             <section className="adm-card adm-sticky">
               <h2 className="adm-card-eyebrow">USUARIOS DEL LABORATORIO</h2>
@@ -1010,6 +1199,21 @@ const AdminPage = () => {
                             <option value="ADMIN">ADMIN</option>
                           </select>
                         </div>
+
+                        {!isSelf ? (
+                          <button
+                            type="button"
+                            className={isActive ? 'adm-btn-user-off' : 'adm-btn-user-on'}
+                            disabled={togglingUserId === uid}
+                            onClick={() => handleToggleUserStatus(u)}
+                          >
+                            {togglingUserId === uid
+                              ? 'Guardando...'
+                              : isActive
+                              ? 'Dar de baja cuenta'
+                              : 'Reactivar cuenta'}
+                          </button>
+                        ) : null}
                       </div>
                     );
                   })
@@ -1033,6 +1237,230 @@ const AdminPage = () => {
           </aside>
         </div>
       </main>
+
+      {/* Modal Editar Computadora */}
+      {editPcTarget ? (
+        <div
+          className="adm-modal-backdrop"
+          onClick={() => setEditPcTarget(null)}
+        >
+          <div className="adm-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="adm-modal-title">Editar computadora</h3>
+            <form onSubmit={handleSaveEditComputer} className="adm-form">
+              <label className="adm-label">
+                Número de inventario *
+                <input
+                  type="text"
+                  className="adm-input"
+                  value={editPcForm.numeroInventario}
+                  onChange={(e) =>
+                    setEditPcForm((prev) => ({
+                      ...prev,
+                      numeroInventario: e.target.value.toUpperCase(),
+                    }))
+                  }
+                  required
+                />
+              </label>
+
+              <div className="adm-form-row">
+                <label className="adm-label">
+                  Laboratorio *
+                  <select
+                    className="adm-input"
+                    value={editPcForm.laboratorio}
+                    onChange={(e) =>
+                      setEditPcForm((prev) => ({
+                        ...prev,
+                        laboratorio: e.target.value,
+                      }))
+                    }
+                  >
+                    {withCurrentOption(LAB_OPTIONS, editPcForm.laboratorio).map((lab) => (
+                      <option key={lab} value={lab}>
+                        {lab}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="adm-label">
+                  Sistema operativo
+                  <select
+                    className="adm-input"
+                    value={editPcForm.sistemaOperativo}
+                    onChange={(e) =>
+                      setEditPcForm((prev) => ({
+                        ...prev,
+                        sistemaOperativo: e.target.value,
+                      }))
+                    }
+                  >
+                    {withCurrentOption(OS_OPTIONS, editPcForm.sistemaOperativo).map((os) => (
+                      <option key={os} value={os}>
+                        {os}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="adm-label">
+                Especificaciones técnicas *
+                <input
+                  type="text"
+                  className="adm-input"
+                  value={editPcForm.especificaciones}
+                  onChange={(e) =>
+                    setEditPcForm((prev) => ({
+                      ...prev,
+                      especificaciones: e.target.value,
+                    }))
+                  }
+                  required
+                />
+              </label>
+
+              <div className="adm-label">
+                Periféricos incluidos
+                <div className="adm-checkbox-row">
+                  {INCLUDED_PERIPHERALS.map((item) => (
+                    <label key={item} className="adm-checkbox-item">
+                      <input
+                        type="checkbox"
+                        checked={editPcForm.perifericosIncluidos.includes(item)}
+                        onChange={() => toggleEditIncludedPeripheral(item)}
+                      />
+                      <span>{item}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="adm-modal-actions">
+                <button
+                  type="button"
+                  className="adm-btn-cancel"
+                  onClick={() => setEditPcTarget(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="adm-btn-primary"
+                  disabled={savingEditPc}
+                >
+                  {savingEditPc ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Modal Editar Periférico */}
+      {editPeriphTarget ? (
+        <div
+          className="adm-modal-backdrop"
+          onClick={() => setEditPeriphTarget(null)}
+        >
+          <div className="adm-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="adm-modal-title">Editar equipo periférico</h3>
+            <form onSubmit={handleSaveEditPeripheral} className="adm-form">
+              <div className="adm-form-row">
+                <label className="adm-label">
+                  Tipo de equipo *
+                  <select
+                    className="adm-input"
+                    value={editPeriphForm.tipo}
+                    onChange={(e) =>
+                      setEditPeriphForm((prev) => ({
+                        ...prev,
+                        tipo: e.target.value,
+                      }))
+                    }
+                  >
+                    {withCurrentOption(PERIPHERAL_TYPES, editPeriphForm.tipo).map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="adm-label">
+                  Laboratorio *
+                  <select
+                    className="adm-input"
+                    value={editPeriphForm.laboratorio}
+                    onChange={(e) =>
+                      setEditPeriphForm((prev) => ({
+                        ...prev,
+                        laboratorio: e.target.value,
+                      }))
+                    }
+                  >
+                    {withCurrentOption(LAB_OPTIONS, editPeriphForm.laboratorio).map((lab) => (
+                      <option key={lab} value={lab}>
+                        {lab}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="adm-label">
+                Número de serie *
+                <input
+                  type="text"
+                  className="adm-input"
+                  value={editPeriphForm.numeroSerie}
+                  onChange={(e) =>
+                    setEditPeriphForm((prev) => ({
+                      ...prev,
+                      numeroSerie: e.target.value.toUpperCase(),
+                    }))
+                  }
+                  required
+                />
+              </label>
+
+              <label className="adm-label">
+                Marca y modelo *
+                <input
+                  type="text"
+                  className="adm-input"
+                  value={editPeriphForm.marcaModelo}
+                  onChange={(e) =>
+                    setEditPeriphForm((prev) => ({
+                      ...prev,
+                      marcaModelo: e.target.value,
+                    }))
+                  }
+                  required
+                />
+              </label>
+
+              <div className="adm-modal-actions">
+                <button
+                  type="button"
+                  className="adm-btn-cancel"
+                  onClick={() => setEditPeriphTarget(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="adm-btn-primary"
+                  disabled={savingEditPeriph}
+                >
+                  {savingEditPeriph ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
 
       {/* Modal de confirmación de liberación forzada */}
       {releaseTarget ? (

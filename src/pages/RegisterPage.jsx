@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import TopHeader from '../components/TopHeader';
 import { apiFetch } from '../services/api';
 
 const RegisterPage = () => {
@@ -65,7 +64,6 @@ const RegisterPage = () => {
 
   return (
     <div className="page-shell white-bg">
-      <TopHeader authMode="register" />
 
       <main className="auth-split-container">
         <aside className="auth-brand-panel">

@@ -14,6 +14,10 @@ const MATERIAS_SUGERIDAS = [
   'Otra materia...',
 ];
 
+const QUICK_HOURS = [0.5, 1, 2, 4];
+const MIN_HOURS = 0.5;
+const MAX_HOURS = 12;
+
 const formatHour = (date) =>
   `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 
@@ -55,6 +59,11 @@ const AssignPage = () => {
     );
   }
 
+  const setValidHours = (value) => {
+    const clamped = Math.min(MAX_HOURS, Math.max(MIN_HOURS, Math.round(value * 2) / 2));
+    setHorasUso(clamped);
+  };
+
   const inventario =
     computer.numeroInventario || computer.numerolnventario || `CMP-${computer.id}`;
   const perifericos = Array.isArray(computer.perifericosIncluidos)
@@ -62,7 +71,9 @@ const AssignPage = () => {
     : 'Monitor, teclado y mouse';
 
   const now = new Date();
-  const estimatedEnd = new Date(now.getTime() + horasUso * 60 * 60 * 1000);
+  const safeHours =
+    Number.isFinite(Number(horasUso)) && Number(horasUso) > 0 ? Number(horasUso) : MIN_HOURS;
+  const estimatedEnd = new Date(now.getTime() + safeHours * 60 * 60 * 1000);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -76,6 +87,12 @@ const AssignPage = () => {
       return;
     }
 
+    const parsedHours = Number(horasUso);
+    if (!Number.isFinite(parsedHours) || parsedHours < MIN_HOURS || parsedHours > MAX_HOURS) {
+      setError(`La duración debe estar entre ${MIN_HOURS} y ${MAX_HOURS} horas.`);
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await apiFetch('/api/labs/assignments', {
@@ -84,7 +101,7 @@ const AssignPage = () => {
           computerId: computer.id || computer._id,
           userId: user?.id || user?._id,
           materia: materiaFinal,
-          horasUso,
+          horasUso: parsedHours,
         }),
       });
 
@@ -177,20 +194,56 @@ const AssignPage = () => {
               )}
 
               <div className="form-group">
-                <label>Horas de uso *</label>
-                <div className="hours-grid">
-                  {[1, 2, 3].map((h) => (
+                <label>Horas de uso (0.5 a 12 horas) *</label>
+                <div className="hours-grid-4">
+                  {QUICK_HOURS.map((h) => (
                     <button
                       key={h}
                       type="button"
-                      className={`hour-btn ${horasUso === h ? 'active' : ''}`}
-                      onClick={() => setHorasUso(h)}
+                      className={`hour-btn ${Number(horasUso) === h ? 'active' : ''}`}
+                      onClick={() => setValidHours(h)}
                     >
-                      {h} {h === 1 ? 'hora' : 'horas'}
+                      {h} h
                     </button>
                   ))}
                 </div>
-                <p className="field-hint">Duración máxima por sesión: 3 horas.</p>
+
+                <div className="hours-stepper">
+                  <button
+                    type="button"
+                    className="hours-step-btn"
+                    disabled={Number(horasUso) <= MIN_HOURS}
+                    onClick={() => setValidHours(Number(horasUso) - 0.5)}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    className="hours-number-input"
+                    min={MIN_HOURS}
+                    max={MAX_HOURS}
+                    step={0.5}
+                    value={horasUso}
+                    onChange={(e) => setHorasUso(e.target.value)}
+                    onBlur={() => {
+                      const parsed = Number(horasUso);
+                      setValidHours(Number.isFinite(parsed) ? parsed : 1);
+                    }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="hours-step-btn"
+                    disabled={Number(horasUso) >= MAX_HOURS}
+                    onClick={() => setValidHours(Number(horasUso) + 0.5)}
+                  >
+                    +
+                  </button>
+                </div>
+
+                <p className="field-hint">
+                  Duración permitida por sesión: de 0.5 horas (30 min) a 12 horas.
+                </p>
               </div>
 
               <div className="time-box">

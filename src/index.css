@@ -1675,3 +1675,157 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+.adm-action-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.adm-mini-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.adm-btn-edit {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.adm-btn-edit:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.quick-hours-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.hour-chip {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+}
+
+.hour-chip.active {
+  background: #fde8e8;
+  border-color: #e10600;
+  color: #e10600;
+}
+
+.hours-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hours-step-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid #fad2d2;
+  background: #fde8e8;
+  color: #e10600;
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.hours-step-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hours-number-input {
+  flex: 1;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.hours-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.hours-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.hours-step-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid #fad2d2;
+  background: #fde8e8;
+  color: #e10600;
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.hours-step-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hours-number-input {
+  flex: 1;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.adm-btn-user-off,
+.adm-btn-user-on {
+  width: 100%;
+  margin-top: 8px;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.adm-btn-user-off {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.adm-btn-user-on {
+  background: #f0fdf4;
+  color: #047857;
+  border: 1px solid #86efac;
+}

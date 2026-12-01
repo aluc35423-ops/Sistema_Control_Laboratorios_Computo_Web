@@ -2,11 +2,14 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Monitor } from 'lucide-react';
 import TopHeader from '../components/TopHeader';
+import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../services/api';
 
 const padTwo = (num) => String(num).padStart(2, '0');
 
 const LabsGridPage = () => {
+  const { user } = useAuth();
+  const isAdmin = user?.rol === 'ADMIN';
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -44,10 +47,18 @@ const LabsGridPage = () => {
   }, [selectedLab, fetchComputers]);
 
   const handleSelectPC = (pc) => {
+    if (isAdmin) {
+      setNotice(
+        'Modo solo consulta: las cuentas ADMIN no pueden asignarse computadoras. Gestiona equipos desde el panel de Administración.'
+      );
+      return;
+    }
+
     if (pc.estatus !== 'DISPONIBLE') {
       setNotice(`La estación ${pc._pcLabel} está en estatus ${pc.estatus} y no se puede asignar.`);
       return;
     }
+
     setNotice('');
     navigate(`/assign/${pc.id || pc._id}`, { state: { computer: pc } });
   };
@@ -151,6 +162,7 @@ const LabsGridPage = () => {
                 <article
                   key={pc.id || pc._id}
                   className={`pc-card status-${statusKey}`}
+                  style={isAdmin ? { cursor: 'default' } : undefined}
                   onClick={() => handleSelectPC(pc)}
                 >
                   <div className="pc-card-top">
@@ -169,7 +181,9 @@ const LabsGridPage = () => {
 
                   <div className={`pc-card-foot foot-${statusKey}`}>
                     {pc.estatus === 'DISPONIBLE'
-                      ? 'Seleccionar estación →'
+                      ? isAdmin
+                        ? 'Solo consulta (Admin)'
+                        : 'Seleccionar estación →'
                       : pc.estatus === 'OCUPADA'
                       ? 'En uso'
                       : 'En revisión'}

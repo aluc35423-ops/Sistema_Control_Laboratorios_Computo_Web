@@ -10,14 +10,23 @@ import ActiveSessionPage from './pages/ActiveSessionPage';
 import ProfilePage from './pages/ProfilePage';
 import AdminPage from './pages/AdminPage';
 
+const getHomeByRole = (user) => (user?.rol === 'ADMIN' ? '/admin' : '/labs');
+
 const PrivateRoute = ({ children }) => {
   const { token } = useAuth();
   return token ? children : <Navigate to="/login" replace />;
 };
 
 const PublicRoute = ({ children }) => {
-  const { token } = useAuth();
-  return token ? <Navigate to="/labs" replace /> : children;
+  const { token, user } = useAuth();
+  return token ? <Navigate to={getHomeByRole(user)} replace /> : children;
+};
+
+const UserOnlyRoute = ({ children }) => {
+  const { token, user } = useAuth();
+  if (!token) return <Navigate to="/login" replace />;
+  if (user?.rol === 'ADMIN') return <Navigate to="/admin" replace />;
+  return children;
 };
 
 const AdminRoute = ({ children }) => {
@@ -25,6 +34,12 @@ const AdminRoute = ({ children }) => {
   if (!token) return <Navigate to="/login" replace />;
   if (user?.rol !== 'ADMIN') return <Navigate to="/labs" replace />;
   return children;
+};
+
+const RoleFallback = () => {
+  const { token, user } = useAuth();
+  if (!token) return <Navigate to="/login" replace />;
+  return <Navigate to={getHomeByRole(user)} replace />;
 };
 
 const App = () => {
@@ -49,6 +64,7 @@ const App = () => {
             }
           />
 
+          {/* Consulta de laboratorios (solo lectura para ADMIN, interactiva para USER) */}
           <Route
             path="/labs"
             element={
@@ -57,22 +73,25 @@ const App = () => {
               </PrivateRoute>
             }
           />
+
+          {/* Flujos exclusivos de USER (bloqueados para ADMIN) */}
           <Route
             path="/assign/:id"
             element={
-              <PrivateRoute>
+              <UserOnlyRoute>
                 <AssignPage />
-              </PrivateRoute>
+              </UserOnlyRoute>
             }
           />
           <Route
             path="/session"
             element={
-              <PrivateRoute>
+              <UserOnlyRoute>
                 <ActiveSessionPage />
-              </PrivateRoute>
+              </UserOnlyRoute>
             }
           />
+
           <Route
             path="/profile"
             element={
@@ -81,6 +100,8 @@ const App = () => {
               </PrivateRoute>
             }
           />
+
+          {/* Flujo exclusivo de ADMIN */}
           <Route
             path="/admin"
             element={
@@ -90,7 +111,7 @@ const App = () => {
             }
           />
 
-          <Route path="*" element={<Navigate to="/labs" replace />} />
+          <Route path="*" element={<RoleFallback />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
